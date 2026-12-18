@@ -194,8 +194,35 @@
     border-radius: 50%;
     flex-shrink: 0;
   }
-  .frame-name { font-weight: 500; }
-  .frame-size { font-size: 11px; color: var(--muted); margin-left: 2px; }
+  .frame-name { font-weight: 500; white-space: nowrap; }
+  .frame-size { font-size: 11px; color: var(--muted); margin-left: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .frame-item-info { min-width: 0; overflow: hidden; }
+  /* 틀마다 따로 정하는 사방 여유 */
+  .frame-margin {
+    display: flex; align-items: center; gap: 4px;
+    font-size: 11px; color: var(--muted); flex-shrink: 0; margin-left: auto; margin-right: 6px;
+  }
+  .frame-margin input {
+    width: 48px; padding: 3px 6px; text-align: right;
+    border: 1.5px solid var(--border); border-radius: 6px;
+    font-family: 'Noto Sans KR', sans-serif; font-size: 12px;
+    background: var(--white); color: var(--charcoal); outline: none;
+  }
+  .frame-margin input:focus { border-color: var(--ochre); }
+  .frame-margin input::placeholder { color: var(--muted); }
+  .frame-margin.custom-m input { border-color: var(--ochre); color: var(--ochre); font-weight: 600; }
+  .add-margin-row {
+    display: flex; align-items: center; gap: 8px; margin-top: 12px;
+    font-size: 11px; color: var(--mid);
+  }
+  .add-margin-row input {
+    width: 64px; padding: 6px 8px; text-align: right;
+    border: 1.5px solid var(--border); border-radius: 8px;
+    font-family: 'Noto Sans KR', sans-serif; font-size: 13px;
+    background: var(--linen); color: var(--charcoal); outline: none;
+  }
+  .add-margin-row input:focus { border-color: var(--ochre); }
+  .add-margin-row .hint { color: var(--muted); }
   .btn-remove {
     background: none;
     border: none;
@@ -536,6 +563,14 @@
           <button class="btn-add" onclick="addCustom()" title="커스텀 추가" style="background:var(--sage)">+</button>
         </div>
       </div>
+
+      <!-- 이번에 추가할 틀의 여유 -->
+      <div class="add-margin-row">
+        <span>추가할 틀의 사방 여유</span>
+        <input type="number" id="add-margin" min="0" step="0.5" placeholder="5">
+        <span>cm</span>
+        <span class="hint">비우면 기본 여유(④)</span>
+      </div>
     </div>
 
     <!-- 3. 틀 목록 -->
@@ -554,8 +589,9 @@
       <div class="section-label">④ 여유 설정</div>
       <div style="display:flex;gap:8px;align-items:flex-end">
         <div class="input-group" style="flex:1">
-          <label>사방 여유 (cm)</label>
+          <label>기본 사방 여유 (cm)</label>
           <input type="number" id="margin" value="5" min="0" max="20"
+            oninput="onDefaultMarginInput()"
             onkeydown="if(event.key==='Enter') applyMargin()">
         </div>
         <button id="apply-margin-btn" onclick="applyMargin()"
@@ -564,7 +600,7 @@
           적용
         </button>
       </div>
-      <div style="font-size:11px;color:var(--muted);margin-top:6px">각 틀의 상하좌우에 추가되는 여유분</div>
+      <div style="font-size:11px;color:var(--muted);margin-top:6px;line-height:1.5">각 틀의 상하좌우에 추가되는 여유분이에요. 틀마다 다른 여유가 필요하면 ③ 목록의 <b>여유</b> 칸에 따로 적어주세요 (비워두면 이 기본값을 따라요).</div>
     </div>
 
     <!-- 배치 방식 선택 -->
@@ -678,13 +714,38 @@ let currentAlgo = 'maxrects'; // 기본 배치 알고리즘
 function getColor() { return PALETTE[colorIdx++ % PALETTE.length]; }
 
 // ─────────────────────────────────────────
+// 사방 여유: 틀마다 따로 정할 수 있고(f.margin), 비워두면 기본 여유를 따릅니다.
+// ─────────────────────────────────────────
+function getDefaultMargin() {
+  const v = parseFloat(document.getElementById('margin').value);
+  return isNaN(v) ? 5 : Math.max(0, v);
+}
+function parseMarginInput(raw) {
+  if (raw === null || raw === undefined || String(raw).trim() === '') return null;
+  const v = parseFloat(raw);
+  return isNaN(v) ? null : Math.max(0, v);
+}
+function effMargin(f) { return (f.margin !== null && f.margin !== undefined) ? f.margin : getDefaultMargin(); }
+function fmtNum(v) { return (Math.round(v * 10) / 10).toString(); }
+// 모든 틀의 여유 포함 크기(w/h)를 현재 여유 기준으로 다시 맞춥니다.
+function syncFrameSizes() {
+  frames.forEach(f => {
+    const m = effMargin(f);
+    f.w = f.origW + m * 2;
+    f.h = f.origH + m * 2;
+  });
+}
+function readAddMargin() { return parseMarginInput(document.getElementById('add-margin').value); }
+
+// ─────────────────────────────────────────
 // 틀 추가/삭제
 // ─────────────────────────────────────────
 function addFrame() {
   const num  = parseInt(document.getElementById('sel-num').value);
   const type = document.getElementById('sel-type').value;
   const qty  = parseInt(document.getElementById('sel-qty').value) || 1;
-  const margin = parseFloat(document.getElementById('margin').value) || 5;
+  const fm = readAddMargin();
+  const margin = fm !== null ? fm : getDefaultMargin();
 
   if (!SPECS[num] || !SPECS[num][type]) {
     alert('해당 호수/형 조합이 없습니다.'); return;
@@ -696,6 +757,7 @@ function addFrame() {
       label: `${num}호 ${type}`,
       호: num, 형: type,
       origW: ow, origH: oh,
+      margin: fm,
       w: ow + margin * 2,
       h: oh + margin * 2,
       color: getColor(),
@@ -709,7 +771,8 @@ function addCustom() {
   const cw  = parseFloat(document.getElementById('cus-w').value);
   const ch  = parseFloat(document.getElementById('cus-h').value);
   const qty = parseInt(document.getElementById('cus-qty').value) || 1;
-  const margin = parseFloat(document.getElementById('margin').value) || 5;
+  const fm = readAddMargin();
+  const margin = fm !== null ? fm : getDefaultMargin();
   if (!cw || !ch) { alert('가로/세로를 입력해주세요.'); return; }
   for (let i = 0; i < qty; i++) {
     frames.push({
@@ -717,6 +780,7 @@ function addCustom() {
       label: `커스텀 ${cw}×${ch}`,
       호: 0, 형: '-',
       origW: cw, origH: ch,
+      margin: fm,
       w: cw + margin * 2,
       h: ch + margin * 2,
       color: getColor(),
@@ -741,16 +805,51 @@ function renderFrameList() {
   if (frames.length === 0) {
     el.innerHTML = '<div class="empty-list">틀을 추가해주세요</div>'; return;
   }
-  el.innerHTML = frames.map(f => `
+  const dm = fmtNum(getDefaultMargin());
+  el.innerHTML = frames.map(f => {
+    const own = f.margin !== null && f.margin !== undefined;
+    return `
     <div class="frame-item">
       <div class="frame-item-info">
         <div class="frame-dot" style="background:${f.color}"></div>
         <span class="frame-name">${f.label}</span>
         <span class="frame-size">${f.origW}×${f.origH}</span>
       </div>
+      <label class="frame-margin${own ? ' custom-m' : ''}" title="이 틀의 사방 여유 (비우면 기본 여유 ${dm}cm)">
+        여유
+        <input type="number" min="0" step="0.5" value="${own ? fmtNum(f.margin) : ''}" placeholder="${dm}"
+          onchange="setFrameMargin(${f.id}, this.value)"
+          onkeydown="if(event.key==='Enter') this.blur()">
+        cm
+      </label>
       <button class="btn-remove" onclick="removeFrame(${f.id})">×</button>
-    </div>
-  `).join('');
+    </div>`;
+  }).join('');
+}
+
+// 틀 하나의 여유를 바꿉니다. 이미 계산한 도면이 있으면 바뀐 크기로 다시 배치합니다.
+function setFrameMargin(id, raw) {
+  const f = frames.find(x => x.id === id);
+  if (!f) return;
+  const v = parseMarginInput(raw);
+  if (v === f.margin || (v === null && (f.margin === null || f.margin === undefined))) { renderFrameList(); return; }
+  f.margin = v;
+  syncFrameSizes();
+  renderFrameList();
+  const label = v === null ? `기본 여유(${fmtNum(getDefaultMargin())}cm)로` : `여유 ${fmtNum(v)}cm로`;
+  if (results.length) {
+    calculate();
+    showToast(`${f.label} ${label} 바꾸고 재계산했어요`);
+  } else {
+    showToast(`${f.label} ${label} 바꿨어요`);
+  }
+}
+
+// 기본 여유를 고치는 동안 목록의 '기본값' 표시도 같이 바꿔줍니다.
+function onDefaultMarginInput() {
+  syncFrameSizes();
+  renderFrameList();
+  document.getElementById('add-margin').placeholder = fmtNum(getDefaultMargin());
 }
 
 // ═════════════════════════════════════════
@@ -1060,18 +1159,18 @@ function packSkyline(frames, clothW, clothH) {
 // ─────────────────────────────────────────
 function applyMargin() {
   if (frames.length === 0) return;
-  const newMargin = parseFloat(document.getElementById('margin').value) || 0;
-  // frames의 w/h를 새 여유 기준으로 다시 계산
-  frames.forEach(f => {
-    f.w = f.origW + newMargin * 2;
-    f.h = f.origH + newMargin * 2;
-  });
+  const newMargin = getDefaultMargin();
+  // 따로 여유를 정한 틀은 그대로 두고, 나머지 틀만 새 기본 여유로 다시 계산
+  syncFrameSizes();
+  renderFrameList();
   calculate();
-  showToast(`여유 ${newMargin}cm 적용 후 재계산 완료`);
+  const own = frames.filter(f => f.margin !== null && f.margin !== undefined).length;
+  showToast(`기본 여유 ${fmtNum(newMargin)}cm 적용 후 재계산 완료` + (own ? ` (따로 정한 ${own}개 틀은 유지)` : ''));
 }
 
 function calculate() {
   if (frames.length === 0) { alert('캔버스 틀을 먼저 추가해주세요.'); return; }
+  syncFrameSizes(); // 틀마다의 여유(또는 기본 여유)를 항상 최신 값으로 반영
   const clothW = parseFloat(document.getElementById('cloth-w').value) || 1000;
   const clothH = parseFloat(document.getElementById('cloth-h').value) || 210;
 
@@ -1164,7 +1263,7 @@ function renderDiagram(placed, clothW, clothH) {
     suggestZones.forEach((z, i) => {
       const zx = OX + z.x*scale, zy = OY + z.y*scale;
       const zw = z.w*scale, zh = z.h*scale;
-      const best = getSuggestions(z.w, z.h, parseFloat(document.getElementById('margin').value) || 5)[0];
+      const best = getSuggestions(z.w, z.h, getDefaultMargin())[0];
       svg += `<g class="zone-g" data-zone="${i}" style="cursor:pointer">`;
       svg += `<rect x="${zx.toFixed(1)}" y="${zy.toFixed(1)}" width="${zw.toFixed(1)}" height="${zh.toFixed(1)}"
         fill="rgba(200,135,58,0.12)" stroke="#C8873A" stroke-width="1.3" stroke-dasharray="4,3" rx="2"/>`;
@@ -1473,7 +1572,7 @@ function refreshAfterEdit() {
 
 function renderList(placed) {
   let html = `<thead><tr>
-    <th>#</th><th>캔버스</th><th>원본 크기</th><th>여유포함</th>
+    <th>#</th><th>캔버스</th><th>원본 크기</th><th>사방 여유</th><th>여유포함</th>
     <th>X 위치</th><th>Y 위치</th><th>회전</th>
   </tr></thead><tbody>`;
   placed.forEach((p,i) => {
@@ -1481,6 +1580,7 @@ function renderList(placed) {
       <td style="color:var(--muted)">${i+1}</td>
       <td><span class="color-dot" style="background:${p.color}"></span><strong>${p.label}</strong></td>
       <td>${p.origW}×${p.origH} cm</td>
+      <td>${fmtNum((p.rotated ? p.h - p.origW : p.w - p.origW) / 2)} cm${(p.margin !== null && p.margin !== undefined) ? '' : ' <span style="color:var(--muted);font-size:11px">(기본)</span>'}</td>
       <td>${p.w.toFixed(1)}×${p.h.toFixed(1)} cm</td>
       <td>${p.x.toFixed(1)} cm</td>
       <td>${p.y.toFixed(1)} cm</td>
@@ -1630,7 +1730,7 @@ function deletePlacedFrame(idx) {
 function addBestFrameToZone(zoneIdx) {
   const z = suggestZones[zoneIdx];
   if (!z) return;
-  const margin = parseFloat(document.getElementById('margin').value) || 5;
+  const margin = getDefaultMargin();
   const best = getSuggestions(z.w, z.h, margin)[0];
   if (!best) { showToast('이 공간에 맞는 표준 규격이 없습니다'); return; }
 
@@ -1647,6 +1747,7 @@ function addBestFrameToZone(zoneIdx) {
     label: `${best.num}호 ${best.type}`,
     호: best.num, 형: best.type,
     origW: best.ow, origH: best.oh,
+    margin: null,
     w: baseW, h: baseH,
     color: getColor(),
     custom: false,
